@@ -17,6 +17,10 @@ output/
 error.txt
 main_out.txt
 
+# Local secrets & automation credentials (Jenkins API token / SMTP password)
+automation_config.json
+*/automation_config.json
+
 # IDE & OS files
 .vscode/
 .idea/

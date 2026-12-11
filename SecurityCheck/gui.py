@@ -23,6 +23,7 @@ from collector.sql_hardening_collector import SQLHardeningCollector
 from collector.sql_audit_collector import SQLAuditCollector
 from collector.os_security_collector import OSSecurityCollector
 from reporter.html_builder import SecurityHtmlBuilder
+from automation.jenkins_ui import JenkinsAutomationWindow
 
 ctk.set_appearance_mode("Dark")
 ctk.set_default_color_theme("blue")
@@ -254,6 +255,13 @@ class SecurityCheckApp(ctk.CTk):
             fg_color="#334155", hover_color="#1E293B", text_color="#FFFFFF",
             command=self.destroy,
         ).pack(side="left")
+
+        ctk.CTkButton(
+            nav_row, text="🤖 Jenkins & E-Posta Otomasyonu", width=230, height=32,
+            font=ctk.CTkFont(size=12, weight="bold"),
+            fg_color="#0F766E", hover_color="#115E59", text_color="#FFFFFF",
+            command=self._open_jenkins_settings,
+        ).pack(side="right")
 
         # Controls bar
         ctrl_bar = ctk.CTkFrame(self.page2_frame, corner_radius=10, fg_color="#3A567A")
@@ -643,6 +651,9 @@ class SecurityCheckApp(ctk.CTk):
     def _on_scan_error(self, err_msg: str):
         self.status_lbl.configure(text=f"❌ Hata: {err_msg}", text_color="#FCA5A5")
         self.run_btn.configure(state="normal")
+
+    def _open_jenkins_settings(self):
+        JenkinsAutomationWindow(self, sql_connected=self.sql_connected)
 
     def _open_html_report(self):
         if self.generated_report_path and os.path.exists(self.generated_report_path):
