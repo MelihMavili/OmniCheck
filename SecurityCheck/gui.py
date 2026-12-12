@@ -22,6 +22,7 @@ from collector.sql_auth_collector import SQLAuthCollector
 from collector.sql_hardening_collector import SQLHardeningCollector
 from collector.sql_audit_collector import SQLAuditCollector
 from collector.os_security_collector import OSSecurityCollector
+from collector.waf_collector import WAFSecurityCollector, parse_waf_targets
 from reporter.html_builder import SecurityHtmlBuilder
 from automation.jenkins_ui import JenkinsAutomationWindow
 
@@ -42,6 +43,7 @@ class SecurityCheckApp(ctk.CTk):
         self.host_info: Dict[str, Any] = {}
         self.generated_report_path: Optional[str] = None
         self.last_findings: List[SecurityFinding] = []
+        self.last_waf_metrics: List[Dict[str, Any]] = []
 
         self.main_container = ctk.CTkFrame(self, fg_color="#5477A5", corner_radius=0)
         self.main_container.pack(fill="both", expand=True)
@@ -267,24 +269,35 @@ class SecurityCheckApp(ctk.CTk):
         ctrl_bar = ctk.CTkFrame(self.page2_frame, corner_radius=10, fg_color="#3A567A")
         ctrl_bar.pack(fill="x", padx=16, pady=(0, 10))
 
-        mods_frame = ctk.CTkFrame(ctrl_bar, fg_color="transparent")
-        mods_frame.pack(side="left", padx=14, pady=10)
+        ctrl_top = ctk.CTkFrame(ctrl_bar, fg_color="transparent")
+        ctrl_top.pack(fill="x", padx=14, pady=(10, 4))
+
+        mods_frame = ctk.CTkFrame(ctrl_top, fg_color="transparent")
+        mods_frame.pack(side="left", fill="x", expand=True)
 
         self.chk_auth = ctk.BooleanVar(value=True)
         self.chk_hrd = ctk.BooleanVar(value=True)
         self.chk_aud = ctk.BooleanVar(value=True)
         self.chk_os = ctk.BooleanVar(value=True)
+        self.chk_waf = ctk.BooleanVar(value=True)
 
         self.cb_auth = ctk.CTkCheckBox(mods_frame, text="SQL Kimlik & Yetki", variable=self.chk_auth, text_color="#FFFFFF")
         self.cb_hrd = ctk.CTkCheckBox(mods_frame, text="SQL Sıkılaştırma", variable=self.chk_hrd, text_color="#FFFFFF")
         self.cb_aud = ctk.CTkCheckBox(mods_frame, text="SQL Şifreleme & Denetim", variable=self.chk_aud, text_color="#FFFFFF")
         self.cb_os = ctk.CTkCheckBox(mods_frame, text="Windows / PC Güvenliği", variable=self.chk_os, text_color="#FFFFFF")
+        self.cb_waf = ctk.CTkCheckBox(
+            mods_frame,
+            text="WAF Güvenlik & Bypass Denetimi",
+            variable=self.chk_waf,
+            text_color="#FFFFFF",
+            command=self._toggle_waf_entry,
+        )
 
-        for cb in (self.cb_auth, self.cb_hrd, self.cb_aud, self.cb_os):
-            cb.pack(side="left", padx=10)
+        for cb in (self.cb_auth, self.cb_hrd, self.cb_aud, self.cb_os, self.cb_waf):
+            cb.pack(side="left", padx=8)
 
-        btns_frame = ctk.CTkFrame(ctrl_bar, fg_color="transparent")
-        btns_frame.pack(side="right", padx=14, pady=10)
+        btns_frame = ctk.CTkFrame(ctrl_top, fg_color="transparent")
+        btns_frame.pack(side="right")
 
         self.details_btn = ctk.CTkButton(
             btns_frame,
@@ -312,6 +325,28 @@ class SecurityCheckApp(ctk.CTk):
             command=self._start_scan_thread,
         )
         self.run_btn.pack(side="right")
+
+        # WAF Targets Row (compact, editable)
+        waf_row = ctk.CTkFrame(ctrl_bar, fg_color="transparent")
+        waf_row.pack(fill="x", padx=14, pady=(2, 10))
+
+        ctk.CTkLabel(
+            waf_row,
+            text="🧱 WAF Hedefleri (virgülle ayırın):",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color="#E2E8F0",
+        ).pack(side="left", padx=(8, 8))
+
+        self.waf_targets_entry = ctk.CTkEntry(
+            waf_row,
+            height=30,
+            fg_color="#F1F5F9",
+            text_color="#1E293B",
+            border_color="#CBD5E1",
+            placeholder_text="http://localhost:8091, http://localhost:8092",
+        )
+        self.waf_targets_entry.insert(0, ", ".join(config.waf_targets))
+        self.waf_targets_entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
 
         # KPI Cards
         kpi_row = ctk.CTkFrame(self.page2_frame, fg_color="transparent")
@@ -400,6 +435,10 @@ class SecurityCheckApp(ctk.CTk):
         val_lbl.pack(anchor="w", padx=14, pady=(2, 10))
         return val_lbl
 
+    def _toggle_waf_entry(self):
+        state = "normal" if self.chk_waf.get() else "disabled"
+        self.waf_targets_entry.configure(state=state)
+
     def _go_to_page1(self):
         self.page2_frame.pack_forget()
         self.page1_frame.pack(fill="both", expand=True)
@@ -414,7 +453,7 @@ class SecurityCheckApp(ctk.CTk):
             self.chk_os.set(True)
             for cb in (self.cb_auth, self.cb_hrd, self.cb_aud):
                 cb.configure(state="disabled")
-            self.mode_badge.configure(text="Mod: Yalnızca PC / Windows Taraması")
+            self.mode_badge.configure(text="Mod: Yalnızca PC / Windows + WAF Taraması")
         else:
             self.chk_auth.set(True)
             self.chk_hrd.set(True)
@@ -423,8 +462,9 @@ class SecurityCheckApp(ctk.CTk):
             for cb in (self.cb_auth, self.cb_hrd, self.cb_aud):
                 cb.configure(state="normal")
             srv = self.sql_info.get("server_name") or config.db.server
-            self.mode_badge.configure(text=f"Mod: SQL ({srv}) + PC Güvenliği")
+            self.mode_badge.configure(text=f"Mod: SQL ({srv}) + PC + WAF Güvenliği")
 
+        self._toggle_waf_entry()
         self.page1_frame.pack_forget()
         self.page2_frame.pack(fill="both", expand=True)
 
@@ -550,10 +590,19 @@ class SecurityCheckApp(ctk.CTk):
     # SCAN EXECUTION
     # =========================================================================
     def _start_scan_thread(self):
-        selected_any = any([self.chk_auth.get(), self.chk_hrd.get(), self.chk_aud.get(), self.chk_os.get()])
+        selected_any = any(
+            [self.chk_auth.get(), self.chk_hrd.get(), self.chk_aud.get(), self.chk_os.get(), self.chk_waf.get()]
+        )
         if not selected_any:
             self.status_lbl.configure(text="⚠️ Lütfen en az bir tarama modülü seçin.", text_color="#FEF08A")
             return
+
+        raw_waf_targets = self.waf_targets_entry.get().strip()
+        waf_targets = parse_waf_targets(raw_waf_targets) if self.chk_waf.get() else []
+        if self.chk_waf.get() and not waf_targets:
+            waf_targets = list(config.waf_targets)
+        else:
+            config.waf_targets = waf_targets or list(config.waf_targets)
 
         self.run_btn.configure(state="disabled")
         self.details_btn.configure(state="disabled", fg_color="#64748B")
@@ -565,10 +614,11 @@ class SecurityCheckApp(ctk.CTk):
         self.log_box.configure(state="disabled")
         self._show_placeholder_message("⏳ Kontroller çalıştırılıyor, lütfen bekleyin...")
 
-        threading.Thread(target=self._run_scan_worker, daemon=True).start()
+        threading.Thread(target=self._run_scan_worker, args=(waf_targets,), daemon=True).start()
 
-    def _run_scan_worker(self):
+    def _run_scan_worker(self, waf_targets: List[str]):
         findings: List[SecurityFinding] = []
+        waf_metrics: List[Dict[str, Any]] = []
         steps: List[str] = []
         if self.sql_connected and self.chk_auth.get():
             steps.append("auth")
@@ -578,6 +628,8 @@ class SecurityCheckApp(ctk.CTk):
             steps.append("aud")
         if self.chk_os.get():
             steps.append("os")
+        if self.chk_waf.get():
+            steps.append("waf")
 
         total_steps = max(1, len(steps) + 1)
         done = 0
@@ -591,34 +643,48 @@ class SecurityCheckApp(ctk.CTk):
             db = DBExecutor(config.db) if self.sql_connected else None
 
             if "auth" in steps and db:
-                self._append_log("[+] Modül 1/4: SQL Kimlik & Yetki kontrolleri çalışıyor...")
+                self._append_log("[+] Modül: SQL Kimlik & Yetki kontrolleri çalışıyor...")
                 findings.extend(SQLAuthCollector(db).collect_all(log_cb=self._append_log))
                 done += 1
                 self.after(0, lambda p=done / total_steps: self.progressbar.set(p))
 
             if "hrd" in steps and db:
-                self._append_log("[+] Modül 2/4: SQL Sıkılaştırma kontrolleri çalışıyor...")
+                self._append_log("[+] Modül: SQL Sıkılaştırma kontrolleri çalışıyor...")
                 findings.extend(SQLHardeningCollector(db).collect_all(log_cb=self._append_log))
                 done += 1
                 self.after(0, lambda p=done / total_steps: self.progressbar.set(p))
 
             if "aud" in steps and db:
-                self._append_log("[+] Modül 3/4: SQL Şifreleme & Denetim kontrolleri çalışıyor...")
+                self._append_log("[+] Modül: SQL Şifreleme & Denetim kontrolleri çalışıyor...")
                 findings.extend(SQLAuditCollector(db).collect_all(log_cb=self._append_log))
                 done += 1
                 self.after(0, lambda p=done / total_steps: self.progressbar.set(p))
 
             if "os" in steps:
-                self._append_log("[+] Modül 4/4: Windows / PC Güvenlik kontrolleri çalışıyor...")
+                self._append_log("[+] Modül: Windows / PC Güvenlik kontrolleri çalışıyor...")
                 findings.extend(os_col.collect_all(log_cb=self._append_log))
+                done += 1
+                self.after(0, lambda p=done / total_steps: self.progressbar.set(p))
+
+            if "waf" in steps:
+                self._append_log("[+] Modül: WAF Güvenlik & Bypass Denetimi çalışıyor...")
+                waf_col = WAFSecurityCollector(waf_targets, timeout=4.0)
+                waf_findings, waf_metrics = waf_col.collect_all(log_cb=self._append_log)
+                findings.extend(waf_findings)
                 done += 1
                 self.after(0, lambda p=done / total_steps: self.progressbar.set(p))
 
             self._append_log("[+] Detaylı HTML güvenlik raporu oluşturuluyor...")
             builder = SecurityHtmlBuilder(config.ensure_output_dir())
-            report_path = builder.build_and_save(findings, self.host_info, self.sql_info)
+            report_path = builder.build_and_save(
+                findings,
+                self.host_info,
+                self.sql_info,
+                waf_metrics=waf_metrics or None,
+            )
             self.generated_report_path = report_path
             self.last_findings = findings
+            self.last_waf_metrics = waf_metrics
 
             self._append_log(f"✅ Tarama tamamlandı! Toplam {len(findings)} kontrol işlendi.")
             self._append_log(f"📄 HTML Rapor: {report_path}")

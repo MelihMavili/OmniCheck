@@ -7,7 +7,7 @@ and provides client-side filtering, search, and one-click code copy.
 import html
 import os
 from datetime import datetime
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 from config.settings import SecurityFinding, calculate_security_score
 
 
@@ -31,6 +31,7 @@ class SecurityHtmlBuilder:
         findings: List[SecurityFinding],
         host_info: Dict[str, Any],
         sql_info: Dict[str, Any],
+        waf_metrics: Optional[List[Dict[str, Any]]] = None,
     ) -> str:
         score = calculate_security_score(findings)
         now_str = datetime.now().strftime("%d.%m.%Y %H:%M:%S")
@@ -68,6 +69,7 @@ class SecurityHtmlBuilder:
             """
 
         all_cards_html = "\n".join(self._render_card(f, priority=False) for f in sorted_findings)
+        waf_section_html = self._render_waf_comparison(waf_metrics) if waf_metrics else ""
 
         # SVG gauge circumference = 2 * pi * 52 ~= 326.7
         circ = 326.73
@@ -194,6 +196,58 @@ class SecurityHtmlBuilder:
         font-size: 13px;
     }}
     .env-item strong {{ color: var(--muted); display: block; font-size: 11px; text-transform: uppercase; }}
+
+    .waf-card {{
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 18px 22px;
+        margin-bottom: 24px;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    }}
+    .waf-table-wrap {{ overflow-x: auto; }}
+    .waf-table {{
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13.5px;
+    }}
+    .waf-table th {{
+        text-align: left;
+        padding: 10px 12px;
+        background: #F8FAFC;
+        color: var(--muted);
+        font-size: 11.5px;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        border-bottom: 2px solid var(--border);
+    }}
+    .waf-table td {{
+        padding: 12px;
+        border-bottom: 1px solid var(--border);
+        vertical-align: middle;
+    }}
+    .waf-table tr:last-child td {{ border-bottom: none; }}
+    .waf-url {{ font-family: Consolas, monospace; font-size: 11.5px; color: var(--muted); display: block; margin-top: 2px; }}
+    .waf-bar-bg {{
+        width: 110px;
+        height: 8px;
+        background: #E2E8F0;
+        border-radius: 999px;
+        overflow: hidden;
+        display: inline-block;
+        vertical-align: middle;
+        margin-right: 8px;
+    }}
+    .waf-bar-fill {{ height: 100%; border-radius: 999px; }}
+    .waf-note {{
+        margin-top: 12px;
+        font-size: 12.5px;
+        color: var(--muted);
+        background: #F8FAFC;
+        border-left: 4px solid var(--brand);
+        padding: 9px 12px;
+        border-radius: 6px;
+    }}
 
     .section-head {{
         display: flex;
@@ -445,6 +499,8 @@ class SecurityHtmlBuilder:
         </div>
     </div>
 
+    {waf_section_html}
+
     <div class="section-head">
         <h2>🚨 Öncelikli Aksiyon Planı — ÖNEMLİ Bulgular</h2>
         <span class="priority-badge">{len(important_findings)} ÖNEMLİ BULGU</span>
@@ -521,6 +577,93 @@ function copyCode(btn) {{
             with open(path, "w", encoding="utf-8") as fh:
                 fh.write(doc)
         return latest_path
+
+    def _render_waf_comparison(self, waf_metrics: List[Dict[str, Any]]) -> str:
+        rows_html = []
+        for m in waf_metrics:
+            name = html.escape(str(m.get("name", "WAF")))
+            url = html.escape(str(m.get("url", "")))
+            reachable = bool(m.get("reachable", False))
+            status_label = html.escape(str(m.get("status_label", "-")))
+
+            if not reachable:
+                badge_cls = "sev-info"
+                det_html = '<span style="color:#64748B;">— (Atlandı)</span>'
+                byp_html = '<span style="color:#64748B;">—</span>'
+                fp_html = '<span style="color:#64748B;">—</span>'
+                lat_html = '<span style="color:#64748B;">—</span>'
+            else:
+                det_rate = float(m.get("detection_rate", 0.0))
+                atk_blk = int(m.get("attack_blocked", 0))
+                atk_tot = int(m.get("attack_total", 0))
+                byp = int(m.get("bypass_count", 0))
+                fp = int(m.get("false_positive_count", 0))
+                norm_tot = int(m.get("normal_total", 0))
+                avg_lat = float(m.get("avg_latency_ms", 0.0))
+
+                if byp > 0:
+                    badge_cls = "sev-critical"
+                elif fp > 0:
+                    badge_cls = "sev-high"
+                else:
+                    badge_cls = "sev-pass"
+
+                bar_color = "#059669" if det_rate >= 100.0 else ("#D97706" if det_rate >= 60.0 else "#DC2626")
+                det_html = (
+                    f'<span class="waf-bar-bg"><span class="waf-bar-fill" '
+                    f'style="width:{min(100.0, max(0.0, det_rate)):.1f}%;background:{bar_color};"></span></span>'
+                    f'<strong>%{det_rate:.1f}</strong> <span style="color:#64748B;font-size:12px;">({atk_blk}/{atk_tot})</span>'
+                )
+                byp_color = "#DC2626" if byp > 0 else "#059669"
+                fp_color = "#EA580C" if fp > 0 else "#059669"
+                byp_html = f'<strong style="color:{byp_color};">{byp}</strong>'
+                fp_html = f'<strong style="color:{fp_color};">{fp}</strong> <span style="color:#64748B;font-size:12px;">/ {norm_tot}</span>'
+                lat_html = f'<strong>{avg_lat:.1f} ms</strong>'
+
+            rows_html.append(
+                f"""
+                <tr>
+                    <td><strong>{name}</strong><span class="waf-url">{url}</span></td>
+                    <td><span class="badge {badge_cls}">{status_label}</span></td>
+                    <td>{det_html}</td>
+                    <td>{byp_html}</td>
+                    <td>{fp_html}</td>
+                    <td>{lat_html}</td>
+                </tr>
+                """
+            )
+
+        return f"""
+        <div class="section-head">
+            <h2>🧱 Çoklu WAF Karşılaştırma Tablosu (Bypass &amp; False Positive Analizi)</h2>
+            <span class="meta-pill" style="background:#EEF2FF;color:#3730A3;border-color:#C7D2FE;">{len(waf_metrics)} WAF Hedefi</span>
+        </div>
+        <div class="waf-card">
+            <div class="waf-table-wrap">
+                <table class="waf-table">
+                    <thead>
+                        <tr>
+                            <th>WAF Profili &amp; Hedef</th>
+                            <th>Durum</th>
+                            <th>Saldırı Yakalama Oranı</th>
+                            <th>Bypass Sayısı</th>
+                            <th>False Positive</th>
+                            <th>Ort. Gecikme</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {"".join(rows_html)}
+                    </tbody>
+                </table>
+            </div>
+            <div class="waf-note">
+                <strong>Yönetici Notu:</strong> Standart profil (PL1) düşük False Positive üretirken gelişmiş atlatma tekniklerinde
+                <strong>WAF_BYPASS</strong> verebilir. Katı profil (PL3) yüksek yakalama oranı sunar ancak masum teknik isteklerde
+                <strong>FALSE_POSITIVE</strong> üretebilir; bu bulgular aşağıdaki kopyalanabilir ModSecurity
+                <code>SecRuleUpdateTargetById</code> / <code>SecRuleRemoveById</code> kurallarıyla hedefli olarak istisna (Whitelist) altına alınmalıdır.
+            </div>
+        </div>
+        """
 
     def _render_card(self, f: SecurityFinding, priority: bool = False) -> str:
         meta = SEVERITY_META.get(f.severity, SEVERITY_META["INFO"])

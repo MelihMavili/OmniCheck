@@ -134,12 +134,16 @@ class JenkinsAutomationWindow(ctk.CTkToplevel):
         mode_box = ctk.CTkFrame(row3, fg_color="transparent")
         mode_box.pack(side="left")
         ctk.CTkLabel(mode_box, text="Tarama Kapsamı:", font=ctk.CTkFont(size=12, weight="bold"), text_color="#334155").pack(anchor="w")
-        self.mode_var = ctk.StringVar(
-            value="SQL + PC Güvenliği" if self.cfg.get("scan_mode") != "pc_only" else "Sadece PC / Windows"
+        saved_mode = self.cfg.get("scan_mode", "sql_and_pc")
+        initial_mode_label = (
+            "Sadece WAF Güvenliği"
+            if saved_mode == "waf_only"
+            else ("Sadece PC / Windows" if saved_mode == "pc_only" else "SQL + PC Güvenliği")
         )
+        self.mode_var = ctk.StringVar(value=initial_mode_label)
         ctk.CTkComboBox(
             mode_box,
-            values=["SQL + PC Güvenliği", "Sadece PC / Windows"],
+            values=["SQL + PC Güvenliği", "Sadece PC / Windows", "Sadece WAF Güvenliği"],
             variable=self.mode_var,
             width=190,
             fg_color="#F1F5F9",
@@ -157,13 +161,55 @@ class JenkinsAutomationWindow(ctk.CTkToplevel):
         )
         self.cron_preview_lbl.pack(fill="x", padx=16, pady=(10, 6), ipadx=10, ipady=6)
 
+        waf_cfg_row = ctk.CTkFrame(sec2, fg_color="transparent")
+        waf_cfg_row.pack(fill="x", padx=16, pady=(4, 4))
+        self.waf_enabled_var = ctk.BooleanVar(value=bool(self.cfg.get("waf_enabled", True)))
+        ctk.CTkCheckBox(
+            waf_cfg_row,
+            text="Çoklu WAF Denetimini Dahil Et",
+            variable=self.waf_enabled_var,
+            text_color="#1E293B",
+            font=ctk.CTkFont(size=12, weight="bold"),
+        ).pack(side="left", padx=(0, 12))
+
+        self.waf_targets_entry = ctk.CTkEntry(
+            waf_cfg_row,
+            width=370,
+            height=30,
+            fg_color="#F1F5F9",
+            text_color="#1E293B",
+            border_color="#CBD5E1",
+            placeholder_text="http://localhost:8091,http://localhost:8092",
+        )
+        self.waf_targets_entry.insert(0, str(self.cfg.get("waf_targets") or "http://localhost:8091,http://localhost:8092"))
+        self.waf_targets_entry.pack(side="left", fill="x", expand=True)
+
         gate_row = ctk.CTkFrame(sec2, fg_color="transparent")
-        gate_row.pack(fill="x", padx=16, pady=(2, 12))
+        gate_row.pack(fill="x", padx=16, pady=(4, 4))
         self.fail_crit_var = ctk.BooleanVar(value=bool(self.cfg.get("fail_on_critical", False)))
         ctk.CTkCheckBox(
             gate_row,
-            text="Kritik (CRITICAL) bulgu çıkarsa Jenkins build'ini BAŞARISIZ (Failed) işaretle",
+            text="Kritik (CRITICAL) bulguda build başarısız olsun",
             variable=self.fail_crit_var,
+            text_color="#1E293B",
+            font=ctk.CTkFont(size=12),
+        ).pack(side="left")
+
+        waf_gate_row = ctk.CTkFrame(sec2, fg_color="transparent")
+        waf_gate_row.pack(fill="x", padx=16, pady=(2, 12))
+        self.fail_waf_byp_var = ctk.BooleanVar(value=bool(self.cfg.get("fail_on_waf_bypass", True)))
+        ctk.CTkCheckBox(
+            waf_gate_row,
+            text="WAF Bypass yakalanırsa başarısız (Exit 1)",
+            variable=self.fail_waf_byp_var,
+            text_color="#1E293B",
+            font=ctk.CTkFont(size=12),
+        ).pack(side="left", padx=(0, 16))
+        self.fail_waf_fp_var = ctk.BooleanVar(value=bool(self.cfg.get("fail_on_false_positive", True)))
+        ctk.CTkCheckBox(
+            waf_gate_row,
+            text="WAF False Positive yakalanırsa başarısız (Exit 1)",
+            variable=self.fail_waf_fp_var,
             text_color="#1E293B",
             font=ctk.CTkFont(size=12),
         ).pack(side="left")
@@ -314,6 +360,14 @@ class JenkinsAutomationWindow(ctk.CTkToplevel):
         preset = self.preset_var.get()
         use_tls = port != 465
 
+        mode_txt = self.mode_var.get()
+        if "WAF" in mode_txt:
+            scan_mode_val = "waf_only"
+        elif mode_txt.startswith("Sadece"):
+            scan_mode_val = "pc_only"
+        else:
+            scan_mode_val = "sql_and_pc"
+
         cfg = dict(self.cfg)
         cfg.update(
             {
@@ -324,7 +378,11 @@ class JenkinsAutomationWindow(ctk.CTkToplevel):
                 "interval_days": days,
                 "run_hour": hour,
                 "run_minute": minute,
-                "scan_mode": "pc_only" if self.mode_var.get().startswith("Sadece") else "sql_and_pc",
+                "scan_mode": scan_mode_val,
+                "waf_enabled": bool(self.waf_enabled_var.get()),
+                "waf_targets": self.waf_targets_entry.get().strip() or "http://localhost:8091,http://localhost:8092",
+                "fail_on_waf_bypass": bool(self.fail_waf_byp_var.get()),
+                "fail_on_false_positive": bool(self.fail_waf_fp_var.get()),
                 "fail_on_critical": bool(self.fail_crit_var.get()),
                 "email_enabled": bool(self.email_enabled_var.get()),
                 "smtp_preset": preset,

@@ -1,0 +1,64 @@
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: omnicheck-waf-backend
+    ports:
+      - "8090:5000"
+    environment:
+      - BACKEND_HOST=0.0.0.0
+      - BACKEND_PORT=5000
+    networks:
+      - waf_lab_net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  # WAF-1: Nginx + ModSecurity v3 / OWASP CRS - Standart Profil (Paranoia Level 1)
+  waf1:
+    image: owasp/modsecurity-crs:nginx
+    container_name: omnicheck-waf1-nginx-pl1
+    depends_on:
+      - backend
+    ports:
+      - "8091:8080"
+    environment:
+      - BACKEND=http://backend:5000
+      - PORT=8080
+      - MODSEC_RULE_ENGINE=On
+      - PARANOIA=1
+      - BLOCKING_PARANOIA=1
+      - ANOMALY_INBOUND=5
+      - ANOMALY_OUTBOUND=4
+      - ALLOWED_METHODS=GET HEAD POST OPTIONS PUT PATCH DELETE
+    networks:
+      - waf_lab_net
+
+  # WAF-2: Apache + ModSecurity v2 / OWASP CRS - Katı Profil (Paranoia Level 3)
+  waf2:
+    image: owasp/modsecurity-crs:apache
+    container_name: omnicheck-waf2-apache-pl3
+    depends_on:
+      - backend
+    ports:
+      - "8092:8080"
+    environment:
+      - BACKEND=http://backend:5000
+      - PORT=8080
+      - MODSEC_RULE_ENGINE=On
+      - PARANOIA=3
+      - BLOCKING_PARANOIA=3
+      - ANOMALY_INBOUND=5
+      - ANOMALY_OUTBOUND=4
+      - ALLOWED_METHODS=GET HEAD POST OPTIONS PUT PATCH DELETE
+    volumes:
+      - ./rules/waf2_custom_exclusions.conf:/etc/modsecurity.d/owasp-crs/rules/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf:ro
+    networks:
+      - waf_lab_net
+
+networks:
+  waf_lab_net:
+    driver: bridge

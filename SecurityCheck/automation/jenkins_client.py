@@ -33,13 +33,17 @@ def default_automation_config() -> Dict[str, Any]:
         "interval_days": 7,
         "run_hour": 9,
         "run_minute": 0,
-        "scan_mode": "sql_and_pc",  # "sql_and_pc" | "pc_only"
+        "scan_mode": "sql_and_pc",  # "sql_and_pc" | "pc_only" | "waf_only"
         "sql_server": "localhost",
         "sql_database": "master",
         "sql_port": "1433",
         "sql_windows_auth": True,
         "sql_username": "",
         "sql_password": "",
+        "waf_enabled": True,
+        "waf_targets": "http://localhost:8091,http://localhost:8092",
+        "fail_on_waf_bypass": True,
+        "fail_on_false_positive": True,
         "min_score": 0,
         "fail_on_critical": False,
         "email_enabled": True,
@@ -95,6 +99,21 @@ def build_cli_command(cfg: Dict[str, Any], config_path: str = DEFAULT_CONFIG_PAT
     cli_py = os.path.join(SECURITY_DIR, "cli.py")
 
     parts = [f'"{python_exe}"', f'"{cli_py}"', "--config-file", f'"{config_path}"']
+    scan_mode = cfg.get("scan_mode", "sql_and_pc")
+    waf_targets = str(cfg.get("waf_targets") or "http://localhost:8091,http://localhost:8092").strip()
+    if scan_mode == "waf_only":
+        parts.append("--waf-only")
+    elif scan_mode == "pc_only":
+        parts.append("--pc-only")
+
+    if scan_mode == "waf_only" or cfg.get("waf_enabled"):
+        if waf_targets:
+            parts.extend(["--waf-targets", f'"{waf_targets}"'])
+        if cfg.get("fail_on_waf_bypass"):
+            parts.append("--fail-on-waf-bypass")
+        if cfg.get("fail_on_false_positive"):
+            parts.append("--fail-on-false-positive")
+
     if cfg.get("email_enabled"):
         parts.append("--send-email")
     if cfg.get("fail_on_critical"):
@@ -189,6 +208,12 @@ def write_jenkinsfile(cfg: Dict[str, Any]) -> str:
     fail_flag = "--fail-on-critical" if cfg.get("fail_on_critical") else ""
     min_score = int(cfg.get("min_score") or 0)
     score_flag = f"--min-score {min_score}" if min_score > 0 else ""
+    waf_targets_default = str(cfg.get("waf_targets") or "http://localhost:8091,http://localhost:8092").replace("'", "")
+    waf_enabled_default = "true" if cfg.get("waf_enabled", True) or cfg.get("scan_mode") == "waf_only" else "false"
+    fail_bypass_default = "true" if cfg.get("fail_on_waf_bypass", True) else "false"
+    fail_fp_default = "true" if cfg.get("fail_on_false_positive", True) else "false"
+
+    scan_flags = " ".join(x for x in (email_flag, fail_flag, score_flag) if x)
 
     jenkinsfile_content = f"""// OmniCheck SecurityCheck - Declarative Jenkins Pipeline
 // Zamanlama: {human_desc} ({cron_expr})
@@ -197,6 +222,14 @@ pipeline {{
 
     triggers {{
         cron('{cron_expr}')
+    }}
+
+    parameters {{
+        booleanParam(name: 'RUN_WAF_GATE', defaultValue: {waf_enabled_default}, description: 'Coklu WAF Bypass & False Positive Guvenlik Kapisini calistir')
+        booleanParam(name: 'WAF_ONLY', defaultValue: false, description: 'Yalnizca WAF testini calistir (SQL/PC taramasini atla)')
+        string(name: 'WAF_TARGETS', defaultValue: '{waf_targets_default}', description: 'Virgulle ayrilmis WAF hedef URL listesi')
+        booleanParam(name: 'FAIL_ON_WAF_BYPASS', defaultValue: {fail_bypass_default}, description: 'WAF Bypass yakalandiginda build basarisiz olsun (exit code 1)')
+        booleanParam(name: 'FAIL_ON_FALSE_POSITIVE', defaultValue: {fail_fp_default}, description: 'WAF False Positive yakalandiginda build basarisiz olsun (exit code 1)')
     }}
 
     options {{
@@ -210,25 +243,53 @@ pipeline {{
                 bat '''
                     if not exist venv (
                         python -m venv venv
-                        venv\\Scripts\\pip.exe install -r requirements.txt
+                        venv\\\\Scripts\\\\pip.exe install -r requirements.txt
                     )
                 '''
             }}
         }}
 
         stage('OmniCheck Security Scan') {{
+            when {{
+                expression {{ return !params.WAF_ONLY }}
+            }}
             steps {{
-                bat '''
-                    venv\\Scripts\\python.exe SecurityCheck\\cli.py --config-file SecurityCheck\\automation_config.json {email_flag} {fail_flag} {score_flag}
-                '''
+                script {{
+                    def skipWaf = params.RUN_WAF_GATE ? " --skip-waf" : ""
+                    bat "venv\\\\Scripts\\\\python.exe SecurityCheck\\\\cli.py --config-file SecurityCheck\\\\automation_config.json {scan_flags}${{skipWaf}}"
+                    if (params.RUN_WAF_GATE) {{
+                        bat 'if exist SecurityCheck\\\\output\\\\security_junit.xml copy /Y SecurityCheck\\\\output\\\\security_junit.xml SecurityCheck\\\\output\\\\host_security_junit.xml'
+                    }}
+                }}
+            }}
+        }}
+
+        stage('WAF Security & Bypass Gate') {{
+            when {{
+                expression {{ return params.RUN_WAF_GATE || params.WAF_ONLY }}
+            }}
+            steps {{
+                script {{
+                    def wafArgs = "--waf-only --waf-targets \\"${{params.WAF_TARGETS}}\\""
+                    if (params.FAIL_ON_WAF_BYPASS) {{
+                        wafArgs += " --fail-on-waf-bypass"
+                    }}
+                    if (params.FAIL_ON_FALSE_POSITIVE) {{
+                        wafArgs += " --fail-on-false-positive"
+                    }}
+                    if ("{email_flag}") {{
+                        wafArgs += " {email_flag}"
+                    }}
+                    bat "venv\\\\Scripts\\\\python.exe SecurityCheck\\\\cli.py --config-file SecurityCheck\\\\automation_config.json ${{wafArgs}}"
+                }}
             }}
         }}
     }}
 
     post {{
         always {{
-            archiveArtifacts artifacts: 'SecurityCheck/output/SQL_Security_Check_Raporu.html, SecurityCheck/output/security_summary.json, SecurityCheck/output/security_junit.xml', allowEmptyArchive: true
-            junit allowEmptyResults: true, testResults: 'SecurityCheck/output/security_junit.xml'
+            archiveArtifacts artifacts: 'SecurityCheck/output/SQL_Security_Check_Raporu.html, SecurityCheck/output/security_summary.json, SecurityCheck/output/*security_junit.xml', allowEmptyArchive: true
+            junit allowEmptyResults: true, testResults: 'SecurityCheck/output/*security_junit.xml'
         }}
     }}
 }}

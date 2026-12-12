@@ -61,6 +61,7 @@ class SecurityFinding(BaseModel):
     evidence: str = ""
     remediation: str = ""
     remediation_code: str = ""
+    finding_type: str = ""  # Optional tag: WAF_BYPASS, FALSE_POSITIVE, WAF_PASS, WAF_SKIPPED
 
     @property
     def is_important(self) -> bool:
@@ -70,6 +71,12 @@ class SecurityFinding(BaseModel):
 
 class SecurityAppConfig(BaseModel):
     db: SecurityDBConfig = Field(default_factory=SecurityDBConfig)
+    waf_targets: List[str] = Field(
+        default_factory=lambda: [
+            "http://localhost:8091",
+            "http://localhost:8092",
+        ]
+    )
     output_dir: str = Field(
         default_factory=lambda: os.path.join(
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "output"
