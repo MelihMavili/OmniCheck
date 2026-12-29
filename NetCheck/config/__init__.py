@@ -1,0 +1,1 @@
+"""NetCheck configuration package."""

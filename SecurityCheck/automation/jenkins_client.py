@@ -41,7 +41,7 @@ def default_automation_config() -> Dict[str, Any]:
         "sql_username": "",
         "sql_password": "",
         "waf_enabled": True,
-        "waf_targets": "http://localhost:8091,http://localhost:8092",
+        "waf_targets": "http://localhost:8091,http://localhost:8092,http://localhost:8093",
         "fail_on_waf_bypass": True,
         "fail_on_false_positive": True,
         "min_score": 0,
@@ -100,7 +100,7 @@ def build_cli_command(cfg: Dict[str, Any], config_path: str = DEFAULT_CONFIG_PAT
 
     parts = [f'"{python_exe}"', f'"{cli_py}"', "--config-file", f'"{config_path}"']
     scan_mode = cfg.get("scan_mode", "sql_and_pc")
-    waf_targets = str(cfg.get("waf_targets") or "http://localhost:8091,http://localhost:8092").strip()
+    waf_targets = str(cfg.get("waf_targets") or "http://localhost:8091,http://localhost:8092,http://localhost:8093").strip()
     if scan_mode == "waf_only":
         parts.append("--waf-only")
     elif scan_mode == "pc_only":
@@ -208,7 +208,7 @@ def write_jenkinsfile(cfg: Dict[str, Any]) -> str:
     fail_flag = "--fail-on-critical" if cfg.get("fail_on_critical") else ""
     min_score = int(cfg.get("min_score") or 0)
     score_flag = f"--min-score {min_score}" if min_score > 0 else ""
-    waf_targets_default = str(cfg.get("waf_targets") or "http://localhost:8091,http://localhost:8092").replace("'", "")
+    waf_targets_default = str(cfg.get("waf_targets") or "http://localhost:8091,http://localhost:8092,http://localhost:8093").replace("'", "")
     waf_enabled_default = "true" if cfg.get("waf_enabled", True) or cfg.get("scan_mode") == "waf_only" else "false"
     fail_bypass_default = "true" if cfg.get("fail_on_waf_bypass", True) else "false"
     fail_fp_default = "true" if cfg.get("fail_on_false_positive", True) else "false"
@@ -230,6 +230,9 @@ pipeline {{
         string(name: 'WAF_TARGETS', defaultValue: '{waf_targets_default}', description: 'Virgulle ayrilmis WAF hedef URL listesi')
         booleanParam(name: 'FAIL_ON_WAF_BYPASS', defaultValue: {fail_bypass_default}, description: 'WAF Bypass yakalandiginda build basarisiz olsun (exit code 1)')
         booleanParam(name: 'FAIL_ON_FALSE_POSITIVE', defaultValue: {fail_fp_default}, description: 'WAF False Positive yakalandiginda build basarisiz olsun (exit code 1)')
+        booleanParam(name: 'RUN_NETCHECK_GATE', defaultValue: true, description: 'NetCheck Ag Saldiri Yuzeyi & Drift Guvenlik Kapisini calistir')
+        string(name: 'NETCHECK_TARGET', defaultValue: '127.0.0.1', description: 'NetCheck RFC 1918 / Local hedef IP veya CIDR')
+        booleanParam(name: 'FAIL_ON_NETCHECK_DRIFT', defaultValue: true, description: 'NetCheck yeni port/Rogue Host/ARP Spoofing drift bulursa build basarisiz olsun')
     }}
 
     options {{
@@ -284,12 +287,27 @@ pipeline {{
                 }}
             }}
         }}
+
+        stage('NetCheck Network & Drift Gate') {{
+            when {{
+                expression {{ return params.RUN_NETCHECK_GATE }}
+            }}
+            steps {{
+                script {{
+                    def netArgs = "--target \\"${{params.NETCHECK_TARGET}}\\""
+                    if (params.FAIL_ON_NETCHECK_DRIFT) {{
+                        netArgs += " --fail-on-drift"
+                    }}
+                    bat "venv\\\\Scripts\\\\python.exe NetCheck\\\\cli.py ${{netArgs}}"
+                }}
+            }}
+        }}
     }}
 
     post {{
         always {{
-            archiveArtifacts artifacts: 'SecurityCheck/output/SQL_Security_Check_Raporu.html, SecurityCheck/output/security_summary.json, SecurityCheck/output/*security_junit.xml', allowEmptyArchive: true
-            junit allowEmptyResults: true, testResults: 'SecurityCheck/output/*security_junit.xml'
+            archiveArtifacts artifacts: 'SecurityCheck/output/SQL_Security_Check_Raporu.html, SecurityCheck/output/security_summary.json, SecurityCheck/output/*security_junit.xml, NetCheck/output/NetCheck_Guvenlik_Raporu.html, NetCheck/output/netcheck_summary.json, NetCheck/output/netcheck_junit.xml', allowEmptyArchive: true
+            junit allowEmptyResults: true, testResults: 'SecurityCheck/output/*security_junit.xml, NetCheck/output/netcheck_junit.xml'
         }}
     }}
 }}

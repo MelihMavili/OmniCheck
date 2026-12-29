@@ -75,6 +75,7 @@ class SecurityAppConfig(BaseModel):
         default_factory=lambda: [
             "http://localhost:8091",
             "http://localhost:8092",
+            "http://localhost:8093",
         ]
     )
     output_dir: str = Field(

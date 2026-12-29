@@ -59,6 +59,26 @@ services:
     networks:
       - waf_lab_net
 
+  # WAF-3: Caddy + OWASP Coraza v3 (Go) / OWASP CRS v4 - Dengeli Profil (Paranoia Level 2)
+  waf3:
+    build:
+      context: ./coraza
+      dockerfile: Dockerfile
+    container_name: omnicheck-waf3-coraza-pl2
+    depends_on:
+      - backend
+    ports:
+      - "8093:8080"
+    volumes:
+      - ./coraza/Caddyfile:/etc/caddy/Caddyfile:ro
+    networks:
+      - waf_lab_net
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
 networks:
   waf_lab_net:
     driver: bridge

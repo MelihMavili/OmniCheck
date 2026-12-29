@@ -179,9 +179,9 @@ class JenkinsAutomationWindow(ctk.CTkToplevel):
             fg_color="#F1F5F9",
             text_color="#1E293B",
             border_color="#CBD5E1",
-            placeholder_text="http://localhost:8091,http://localhost:8092",
+            placeholder_text="http://localhost:8091,http://localhost:8092,http://localhost:8093",
         )
-        self.waf_targets_entry.insert(0, str(self.cfg.get("waf_targets") or "http://localhost:8091,http://localhost:8092"))
+        self.waf_targets_entry.insert(0, str(self.cfg.get("waf_targets") or "http://localhost:8091,http://localhost:8092,http://localhost:8093"))
         self.waf_targets_entry.pack(side="left", fill="x", expand=True)
 
         gate_row = ctk.CTkFrame(sec2, fg_color="transparent")
@@ -380,7 +380,7 @@ class JenkinsAutomationWindow(ctk.CTkToplevel):
                 "run_minute": minute,
                 "scan_mode": scan_mode_val,
                 "waf_enabled": bool(self.waf_enabled_var.get()),
-                "waf_targets": self.waf_targets_entry.get().strip() or "http://localhost:8091,http://localhost:8092",
+                "waf_targets": self.waf_targets_entry.get().strip() or "http://localhost:8091,http://localhost:8092,http://localhost:8093",
                 "fail_on_waf_bypass": bool(self.fail_waf_byp_var.get()),
                 "fail_on_false_positive": bool(self.fail_waf_fp_var.get()),
                 "fail_on_critical": bool(self.fail_crit_var.get()),

@@ -343,7 +343,7 @@ class SecurityCheckApp(ctk.CTk):
             fg_color="#F1F5F9",
             text_color="#1E293B",
             border_color="#CBD5E1",
-            placeholder_text="http://localhost:8091, http://localhost:8092",
+            placeholder_text="http://localhost:8091, http://localhost:8092, http://localhost:8093",
         )
         self.waf_targets_entry.insert(0, ", ".join(config.waf_targets))
         self.waf_targets_entry.pack(side="left", fill="x", expand=True, padx=(0, 8))

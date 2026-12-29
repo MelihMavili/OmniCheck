@@ -657,10 +657,11 @@ function copyCode(btn) {{
                 </table>
             </div>
             <div class="waf-note">
-                <strong>Yönetici Notu:</strong> Standart profil (PL1) düşük False Positive üretirken gelişmiş atlatma tekniklerinde
-                <strong>WAF_BYPASS</strong> verebilir. Katı profil (PL3) yüksek yakalama oranı sunar ancak masum teknik isteklerde
-                <strong>FALSE_POSITIVE</strong> üretebilir; bu bulgular aşağıdaki kopyalanabilir ModSecurity
-                <code>SecRuleUpdateTargetById</code> / <code>SecRuleRemoveById</code> kurallarıyla hedefli olarak istisna (Whitelist) altına alınmalıdır.
+                <strong>Yönetici Notu:</strong> Standart profil (PL1 — ModSecurity v3/Nginx) düşük False Positive üretirken,
+                dengeli (PL2 — OWASP Coraza/Caddy) ve katı (PL3 — ModSecurity v2/Apache) profiller daha yüksek kural duyarlılığı
+                sunar ancak masum teknik isteklerde <strong>FALSE_POSITIVE</strong> üretebilir. Bu bulgular aşağıdaki
+                kopyalanabilir ModSecurity / Coraza <code>SecRule</code> kurallarıyla yalnızca ilgili uç nokta için hedefli
+                olarak istisna (Whitelist) altına alınmalıdır.
             </div>
         </div>
         """

@@ -21,6 +21,10 @@ main_out.txt
 automation_config.json
 */automation_config.json
 
+# NetCheck local SQLite baseline & canary audit database
+NetCheck/data/
+*.db
+
 # IDE & OS files
 .vscode/
 .idea/

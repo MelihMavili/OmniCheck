@@ -1,0 +1,29 @@
+{
+    auto_https off
+    order coraza_waf first
+}
+
+:8080 {
+    coraza_waf {
+        load_owasp_crs
+        directives `
+            # Resmi Coraza ve OWASP CRS v4 varsayilan yapilandirmalari
+            Include @coraza.conf-recommended
+            Include @crs-setup.conf.example
+
+            # Aktif engelleme modu (DetectionOnly yerine On) ve Paranoia Level 2 (Dengeli Profil)
+            SecRuleEngine On
+            SecRequestBodyAccess On
+            SecAction "id:100910,phase:1,nolog,pass,t:none,setvar:tx.blocking_paranoia_level=2,setvar:tx.detection_paranoia_level=2"
+            SecAction "id:100911,phase:1,nolog,pass,t:none,setvar:tx.inbound_anomaly_score_threshold=5,setvar:tx.outbound_anomaly_score_threshold=4"
+
+            # Yonetici mudahalesi (istege bagli): /api/comment false positive istisnasi icin asagidaki satirin '#' isaretini kaldirin
+            # SecRule REQUEST_URI "@beginsWith /api/comment" "id:100951,phase:1,pass,nolog,ctl:ruleRemoveById=920230,ctl:ruleRemoveById=920271,ctl:ruleRemoveById=932240,ctl:ruleRemoveById=942430,ctl:ruleRemoveById=942431"
+
+            # OWASP CRS v4 kural setini yukle
+            Include @owasp_crs/*.conf
+        `
+    }
+
+    reverse_proxy backend:5000
+}

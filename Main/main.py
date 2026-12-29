@@ -17,9 +17,9 @@ class MainLauncherApp(ctk.CTk):
     def __init__(self):
         super().__init__()
 
-        self.title("OmniCheck — MS SQL Server Kontrol Merkezi")
-        self.geometry("1120x600")
-        self.minsize(1020, 500)
+        self.title("OmniCheck — MS SQL Server, Windows & Ağ Kontrol Merkezi")
+        self.geometry("900x690")
+        self.minsize(820, 620)
 
         self.app_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         self._active_process = None
@@ -52,18 +52,18 @@ class MainLauncherApp(ctk.CTk):
 
         subtitle_label = ctk.CTkLabel(
             card,
-            text="SQL Server & Windows Tam Kapsamlı Denetim Merkezi — Bir modül seçin",
+            text="SQL Server, Windows, WAF & Ağ Güvenliği Tam Kapsamlı Denetim Merkezi — Bir modül seçin",
             font=ctk.CTkFont(size=13),
             text_color="#64748B",
         )
-        subtitle_label.pack(pady=(0, 24))
+        subtitle_label.pack(pady=(0, 20))
 
-        # Modül kartları (yan yana)
-        cards_row = ctk.CTkFrame(card, fg_color="transparent")
-        cards_row.pack(padx=20, pady=(0, 10))
+        # Modül kartları (simetrik 2x2 grid)
+        cards_grid = ctk.CTkFrame(card, fg_color="transparent")
+        cards_grid.pack(padx=20, pady=(0, 6))
 
         self._create_module_card(
-            parent=cards_row,
+            parent=cards_grid,
             title="🩺 Health Check",
             description=(
                 "SQL Server performans, yapılandırma,\n"
@@ -74,24 +74,24 @@ class MainLauncherApp(ctk.CTk):
             button_color="#5477A5",
             button_hover="#3E5C85",
             command=lambda: self._launch_module("HealthCheck", "gui.py"),
-        ).pack(side="left", padx=12, pady=5)
+        ).grid(row=0, column=0, padx=12, pady=10)
 
         self._create_module_card(
-            parent=cards_row,
+            parent=cards_grid,
             title="🛡️ Security Check",
             description=(
-                "SQL Server güvenlik, yetkilendirme,\n"
-                "erişim ve sıkılaştırma kontrollerini\n"
-                "inceleyin ve raporlayın."
+                "SQL Server, Windows CIS ve Çoklu WAF\n"
+                "güvenlik, bypass, sıkılaştırma ve Jenkins\n"
+                "denetimlerini çalıştırıp raporlayın."
             ),
             button_text="Security Check'i Aç ➔",
             button_color="#1E293B",
             button_hover="#334155",
             command=lambda: self._launch_module("SecurityCheck", "gui.py"),
-        ).pack(side="left", padx=12, pady=5)
+        ).grid(row=0, column=1, padx=12, pady=10)
 
         self._create_module_card(
-            parent=cards_row,
+            parent=cards_grid,
             title="⚡ Speed Check",
             description=(
                 "SQL Server stres, disk I/O (Storage)\n"
@@ -102,7 +102,21 @@ class MainLauncherApp(ctk.CTk):
             button_color="#205081",
             button_hover="#153657",
             command=lambda: self._launch_module("SpeedCheck", "main.py"),
-        ).pack(side="left", padx=12, pady=5)
+        ).grid(row=1, column=0, padx=12, pady=10)
+
+        self._create_module_card(
+            parent=cards_grid,
+            title="🌐 Net Check",
+            description=(
+                "Yerel ağ cihaz/port keşfi, TLS denetimi,\n"
+                "Drift & ARP Spoofing takibi ve Canary\n"
+                "tuzak port alarmlarını yönetin."
+            ),
+            button_text="Net Check'i Aç ➔",
+            button_color="#0F766E",
+            button_hover="#115E59",
+            command=lambda: self._launch_module("NetCheck", "gui.py"),
+        ).grid(row=1, column=1, padx=12, pady=10)
 
         # Durum bilgisi
         self.status_lbl = ctk.CTkLabel(
@@ -125,8 +139,8 @@ class MainLauncherApp(ctk.CTk):
     ):
         box = ctk.CTkFrame(
             parent,
-            width=300,
-            height=220,
+            width=330,
+            height=205,
             corner_radius=12,
             fg_color="#F8FAFC",
             border_width=1,

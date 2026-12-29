@@ -1,18 +1,21 @@
 // OmniCheck SecurityCheck - Declarative Jenkins Pipeline
-// Zamanlama: Her gün saat 16:51 (51 16 * * *)
+// Zamanlama: Her gün saat 09:00 (0 9 * * *)
 pipeline {
     agent any
 
     triggers {
-        cron('51 16 * * *')
+        cron('0 9 * * *')
     }
 
     parameters {
         booleanParam(name: 'RUN_WAF_GATE', defaultValue: true, description: 'Coklu WAF Bypass & False Positive Guvenlik Kapisini calistir')
         booleanParam(name: 'WAF_ONLY', defaultValue: false, description: 'Yalnizca WAF testini calistir (SQL/PC taramasini atla)')
-        string(name: 'WAF_TARGETS', defaultValue: 'http://localhost:8091,http://localhost:8092', description: 'Virgulle ayrilmis WAF hedef URL listesi')
+        string(name: 'WAF_TARGETS', defaultValue: 'http://localhost:8091,http://localhost:8092,http://localhost:8093', description: 'Virgulle ayrilmis WAF hedef URL listesi')
         booleanParam(name: 'FAIL_ON_WAF_BYPASS', defaultValue: true, description: 'WAF Bypass yakalandiginda build basarisiz olsun (exit code 1)')
         booleanParam(name: 'FAIL_ON_FALSE_POSITIVE', defaultValue: true, description: 'WAF False Positive yakalandiginda build basarisiz olsun (exit code 1)')
+        booleanParam(name: 'RUN_NETCHECK_GATE', defaultValue: true, description: 'NetCheck Ag Saldiri Yuzeyi & Drift Guvenlik Kapisini calistir')
+        string(name: 'NETCHECK_TARGET', defaultValue: '127.0.0.1', description: 'NetCheck RFC 1918 / Local hedef IP veya CIDR')
+        booleanParam(name: 'FAIL_ON_NETCHECK_DRIFT', defaultValue: true, description: 'NetCheck yeni port/Rogue Host/ARP Spoofing drift bulursa build basarisiz olsun')
     }
 
     options {
@@ -60,7 +63,25 @@ pipeline {
                     if (params.FAIL_ON_FALSE_POSITIVE) {
                         wafArgs += " --fail-on-false-positive"
                     }
-                    bat "venv\\Scripts\\python.exe SecurityCheck\\cli.py --config-file SecurityCheck\\automation_config.json ${wafArgs} --send-email"
+                    if ("--send-email") {
+                        wafArgs += " --send-email"
+                    }
+                    bat "venv\\Scripts\\python.exe SecurityCheck\\cli.py --config-file SecurityCheck\\automation_config.json ${wafArgs}"
+                }
+            }
+        }
+
+        stage('NetCheck Network & Drift Gate') {
+            when {
+                expression { return params.RUN_NETCHECK_GATE }
+            }
+            steps {
+                script {
+                    def netArgs = "--target \"${params.NETCHECK_TARGET}\""
+                    if (params.FAIL_ON_NETCHECK_DRIFT) {
+                        netArgs += " --fail-on-drift"
+                    }
+                    bat "venv\\Scripts\\python.exe NetCheck\\cli.py ${netArgs}"
                 }
             }
         }
@@ -68,8 +89,8 @@ pipeline {
 
     post {
         always {
-            archiveArtifacts artifacts: 'SecurityCheck/output/SQL_Security_Check_Raporu.html, SecurityCheck/output/security_summary.json, SecurityCheck/output/*security_junit.xml', allowEmptyArchive: true
-            junit allowEmptyResults: true, testResults: 'SecurityCheck/output/*security_junit.xml'
+            archiveArtifacts artifacts: 'SecurityCheck/output/SQL_Security_Check_Raporu.html, SecurityCheck/output/security_summary.json, SecurityCheck/output/*security_junit.xml, NetCheck/output/NetCheck_Guvenlik_Raporu.html, NetCheck/output/netcheck_summary.json, NetCheck/output/netcheck_junit.xml', allowEmptyArchive: true
+            junit allowEmptyResults: true, testResults: 'SecurityCheck/output/*security_junit.xml, NetCheck/output/netcheck_junit.xml'
         }
     }
 }
