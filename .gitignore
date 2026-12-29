@@ -13,6 +13,8 @@ dist/
 # Generated reports & runtime outputs
 output/
 */output/
+*.docx
+generate_*raporu.py
 *.log
 error.txt
 main_out.txt
@@ -30,3 +32,4 @@ NetCheck/data/
 .idea/
 .DS_Store
 Thumbs.db
+desktop.ini
